@@ -176,7 +176,7 @@ test("job page links say they came from an AI assistant; the employer's apply li
   assert.doesNotMatch(detail.content[0].text, /greenhouse\.io[^ \n]*utm_/);
 });
 
-test("the server reports version 1.2.0", async () => {
+test("the server reports version 1.2.1", async () => {
   const { body } = await rpc(fakeApi({}), "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
-  assert.equal(body.result.serverInfo.version, "1.2.0");
+  assert.equal(body.result.serverInfo.version, "1.2.1");
 });

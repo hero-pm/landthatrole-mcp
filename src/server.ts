@@ -95,7 +95,7 @@ const JobSummary = z.looseObject({
 });
 
 export function buildServer(api: JobsApi): McpServer {
-  const server = new McpServer({ name: "landthatrole", title: "LANDTHATROLE Jobs", version: "1.2.0" });
+  const server = new McpServer({ name: "landthatrole", title: "LANDTHATROLE Jobs", version: "1.2.1" });
 
   server.registerTool(
     "search_jobs",
