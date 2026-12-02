@@ -1,6 +1,6 @@
 # LANDTHATROLE Jobs: MCP server
 
-Search open tech jobs in the United States and Canada from Claude, ChatGPT, Cursor, VS Code and any other app that supports the [Model Context Protocol](https://modelcontextprotocol.io). The jobs come from employers' own hiring systems (Greenhouse, Lever, Workday, Ashby, Oracle and others) and are refreshed several times a day by [LANDTHATROLE](https://www.landthatrole.com).
+Search open tech jobs in the United States and Canada from Claude, ChatGPT, Cursor, VS Code and any other app that supports the [Model Context Protocol](https://modelcontextprotocol.io). The jobs come from employers' own hiring systems (Greenhouse, Lever, Workday, Ashby, Oracle and others) and are refreshed every day by [LANDTHATROLE](https://www.landthatrole.com).
 
 **Endpoint:** `https://mcp.landthatrole.com/mcp` (Streamable HTTP, no login, read-only)
 
@@ -8,7 +8,7 @@ Search open tech jobs in the United States and Canada from Claude, ChatGPT, Curs
 
 | Tool | What it does |
 |---|---|
-| `search_jobs` | Search by words in the title or company, role, country (US or CA), city, work mode (remote, hybrid, onsite), minimum salary, and how recently the job was posted. Returns up to 25 jobs per call, each with the job's page and the employer's apply link. |
+| `search_jobs` | Search by words in the title or company, role, country (US or CA), city, work mode (remote, hybrid, onsite), minimum salary, how recently the job was posted, and **visa sponsorship** (only jobs whose posting says the employer sponsors work visas, or whose employer has a public record of it: USCIS H-1B approvals for US jobs, tech LMIAs for Canadian jobs; each result says which, and a record means the employer has sponsored before, not that the job will). Returns up to 25 jobs per call, each with the job's page and the employer's apply link. |
 | `get_job` | One job's full description, employment type, level and skills. Says when the employer has closed it. |
 | `list_job_categories` | The role slugs `search_jobs` accepts (39 tech fields plus single roles such as `frontend-developer`) and the cities with their own pages. |
 
@@ -43,6 +43,8 @@ Step-by-step instructions for more apps: <https://www.landthatrole.com/connect>
 ## Try asking
 
 - "Find remote React jobs in Canada posted this week."
+- "Which US tech jobs sponsor visas? Show data engineering roles with salaries."
+- "I need an employer who sponsors work permits in Toronto. What is open?"
 - "Which companies are hiring data engineers in Austin? Show salaries where listed."
 - "Show me the full description of the second job."
 
@@ -64,6 +66,7 @@ npx wrangler deploy   # Cloudflare Workers
 
 - About 60 requests a minute per person. Results are cached for about a minute.
 - Job descriptions belong to the employers. Link to the job's page or the apply link when you show a job.
+- Links to a job's page on LANDTHATROLE carry `utm_source=mcp&utm_medium=ai_assistant`, which only tells us the visit started in an AI assistant. Nothing about you or your conversation is sent.
 - Privacy policy: <https://www.landthatrole.com/privacy>. Terms: <https://www.landthatrole.com/terms>.
 - Questions or problems: <https://www.landthatrole.com/contact>
 

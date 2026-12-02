@@ -69,7 +69,7 @@ test("search_jobs passes filters to the API and returns text plus structured res
   });
   assert.deepEqual(api.calls[0].params, {
     q: "react", role: undefined, country: "CA", city: undefined, work_mode: "remote,hybrid", salary_min: 120000,
-    posted_within_days: undefined, sort: undefined, limit: 10, offset: undefined,
+    visa_sponsorship: undefined, posted_within_days: undefined, sort: undefined, limit: 10, offset: undefined,
   });
   const result = body.result;
   assert.equal(result.isError, undefined);
@@ -122,4 +122,61 @@ test("siteApi builds the URL, skips empty params and forwards the caller's IP", 
   assert.equal(status, 200);
   assert.equal(seen.url, "https://www.landthatrole.com/api/v1/jobs?q=C%2B%2B&limit=5");
   assert.equal(seen.headers["X-Forwarded-For"], "203.0.113.7");
+});
+
+// ── Visa sponsorship and attribution (version 1.2.0) ──
+test("search_jobs can ask for visa-sponsoring jobs only, and says which results offer it", async () => {
+  const api = fakeApi({
+    "/api/v1/jobs": () => ({ status: 200, body: { total: 1, offset: 0, limit: 10, next_offset: null, jobs: [{ ...JOB, visa_sponsorship: true }] } }),
+  });
+  const { body } = await rpc(api, "tools/call", { name: "search_jobs", arguments: { visa_sponsorship: true } });
+  assert.equal(api.calls[0].params.visa_sponsorship, "true");
+  assert.match(body.result.content[0].text, /visa sponsorship offered/);
+  assert.equal(body.result.structuredContent.jobs[0].visa_sponsorship, true);
+
+  const plain = fakeApi({ "/api/v1/jobs": () => ({ status: 200, body: { total: 1, offset: 0, limit: 10, next_offset: null, jobs: [JOB] } }) });
+  const r = await rpc(plain, "tools/call", { name: "search_jobs", arguments: { query: "react" } });
+  assert.equal(plain.calls[0].params.visa_sponsorship, undefined, "not sent unless asked for");
+  assert.doesNotMatch(r.body.result.content[0].text, /visa sponsorship offered/);
+});
+
+test("a job at an employer with a public sponsorship record is described as history, not as an offer", async () => {
+  const api = fakeApi({
+    "/api/v1/jobs": () => ({
+      status: 200,
+      body: {
+        total: 2, offset: 0, limit: 10, next_offset: null,
+        jobs: [
+          { ...JOB, sponsor_history: { program: "H-1B", approvals: 412, period: "FY2023" } },
+          { ...JOB, id: "j2", sponsor_history: { program: "LMIA", approvals: 9, period: "2025Q2-2026Q1" } },
+        ],
+      },
+    }),
+  });
+  const { body } = await rpc(api, "tools/call", { name: "search_jobs", arguments: { visa_sponsorship: true } });
+  const text = body.result.content[0].text;
+  assert.match(text, /employer has sponsored visas before \(412 H-1B petitions approved, FY2023\)/);
+  assert.match(text, /employer has sponsored visas before \(9 tech LMIA positions approved, 2025Q2-2026Q1\)/);
+  assert.doesNotMatch(text, /offered in the posting/, "history is not the posting offering sponsorship");
+  assert.equal(body.result.structuredContent.jobs[0].sponsor_history.program, "H-1B");
+});
+
+test("job page links say they came from an AI assistant; the employer's apply link is untouched", async () => {
+  const api = fakeApi({
+    "/api/v1/jobs": () => ({ status: 200, body: { total: 1, offset: 0, limit: 10, next_offset: null, jobs: [JOB] } }),
+    "/api/v1/jobs/gh-stripe-123": { status: 200, body: { ...JOB, description: "Build payments.", description_truncated: false } },
+  });
+  const search = (await rpc(api, "tools/call", { name: "search_jobs", arguments: {} })).body.result;
+  assert.equal(search.structuredContent.jobs[0].url, "https://www.landthatrole.com/job/gh-stripe-123?utm_source=mcp&utm_medium=ai_assistant");
+  assert.match(search.content[0].text, /Job page: https:\/\/www\.landthatrole\.com\/job\/gh-stripe-123\?utm_source=mcp&utm_medium=ai_assistant/);
+  assert.equal(search.structuredContent.jobs[0].apply_url, "https://boards.greenhouse.io/stripe/jobs/123");
+  assert.match(search.content[0].text, /Apply: https:\/\/boards\.greenhouse\.io\/stripe\/jobs\/123( |$|\n)/);
+  const detail = (await rpc(api, "tools/call", { name: "get_job", arguments: { id: "gh-stripe-123" } })).body.result;
+  assert.match(detail.content[0].text, /utm_source=mcp&utm_medium=ai_assistant/);
+  assert.doesNotMatch(detail.content[0].text, /greenhouse\.io[^ \n]*utm_/);
+});
+
+test("the server reports version 1.2.0", async () => {
+  const { body } = await rpc(fakeApi({}), "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  assert.equal(body.result.serverInfo.version, "1.2.0");
 });

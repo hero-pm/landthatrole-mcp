@@ -36,8 +36,25 @@ interface Job {
   id: string; title: string; company: string; location: string | null; country: string | null;
   work_mode: string | null; salary: Salary | null; posted_at: string | null; url: string; apply_url: string | null;
   open?: boolean; description?: string; description_truncated?: boolean; employment_type?: string | null;
-  experience_level?: string | null; skills?: string[]; source?: string | null;
+  experience_level?: string | null; skills?: string[]; source?: string | null; visa_sponsorship?: boolean | null;
+  sponsor_history?: { program: string; approvals: number; period?: string | null } | null;
 }
+
+/**
+ * Job-page links carry where the visit came from, so the site can tell which signups started in an AI
+ * assistant. Only the job page link is tagged; the employer's apply link is left exactly as it is.
+ */
+export function tagged(url: string): string {
+  try {
+    const u = new URL(url);
+    u.searchParams.set("utm_source", "mcp");
+    u.searchParams.set("utm_medium", "ai_assistant");
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+const withTaggedUrl = <T extends { url: string }>(j: T): T => ({ ...j, url: tagged(j.url) });
 
 function money(s: Salary | null): string {
   if (!s) return "salary not listed";
@@ -46,9 +63,17 @@ function money(s: Salary | null): string {
   return `${s.currency} ${range} per ${s.period}`;
 }
 
+/** The employer's public record, worded as history: it says they have sponsored before, not that this job will */
+function history(j: Job): string | null {
+  const h = j.sponsor_history;
+  if (!h) return null;
+  const what = h.program === "H-1B" ? `${h.approvals.toLocaleString("en-US")} H-1B petitions approved` : `${h.approvals.toLocaleString("en-US")} tech LMIA positions approved`;
+  return `employer has sponsored visas before (${what}${h.period ? `, ${h.period}` : ""})`;
+}
+
 function jobLines(j: Job, n?: number): string {
   const head = `${n ? `${n}. ` : ""}${j.title} · ${j.company}`;
-  const facts = [j.location ?? "location not listed", j.work_mode, money(j.salary), j.posted_at ? `posted ${j.posted_at.slice(0, 10)}` : null]
+  const facts = [j.location ?? "location not listed", j.work_mode, money(j.salary), j.visa_sponsorship ? "visa sponsorship offered in the posting" : null, history(j), j.posted_at ? `posted ${j.posted_at.slice(0, 10)}` : null]
     .filter(Boolean)
     .join(" · ");
   const links = [`Job page: ${j.url}`, j.apply_url ? `Apply: ${j.apply_url}` : null, `id: ${j.id}`].filter(Boolean).join(" · ");
@@ -70,7 +95,7 @@ const JobSummary = z.looseObject({
 });
 
 export function buildServer(api: JobsApi): McpServer {
-  const server = new McpServer({ name: "landthatrole", title: "LANDTHATROLE Jobs", version: "1.0.0" });
+  const server = new McpServer({ name: "landthatrole", title: "LANDTHATROLE Jobs", version: "1.2.0" });
 
   server.registerTool(
     "search_jobs",
@@ -79,7 +104,10 @@ export function buildServer(api: JobsApi): McpServer {
       description:
         "Search open tech jobs in the United States and Canada, taken from employers' own hiring systems. " +
         "Returns the newest matches with title, company, location, work mode, salary when the employer lists it, " +
-        "the job's page and the employer's apply link. Use list_job_categories for role slugs. " +
+        "the job's page and the employer's apply link. Set visa_sponsorship to true to see only jobs where the posting says the " +
+        "employer sponsors work visas (H-1B, TN, LMIA and similar) or the employer has a public record of it (USCIS H-1B approvals, " +
+        "Canadian tech LMIAs). Each result says which; a record means the employer has sponsored before, not that this job will, so " +
+        "say that to the person. Use list_job_categories for role slugs. " +
         "For more results, call again with offset set to next_offset.",
       inputSchema: z.object({
         query: z.string().max(100).optional().describe('Words in the job title or company, e.g. "react", "data engineer", "Shopify".'),
@@ -88,10 +116,11 @@ export function buildServer(api: JobsApi): McpServer {
         city: z.string().max(60).optional().describe('City name, e.g. "Toronto" or "Austin".'),
         work_mode: z.array(z.enum(["remote", "hybrid", "onsite"])).max(3).optional().describe("Any of remote, hybrid, onsite."),
         salary_min: z.number().min(0).optional().describe("Lowest top-of-range salary, in the posting's currency (USD in the US, CAD in Canada), e.g. 120000. Only jobs that list a salary match."),
+        visa_sponsorship: z.boolean().optional().describe("true: only jobs where the posting says the employer sponsors work visas (H-1B, TN, LMIA and similar), or where the employer has a public record of sponsoring (USCIS H-1B approvals for US jobs, tech LMIAs for Canadian jobs). Each result says which. Leave it out to search all jobs."),
         posted_within_days: z.number().int().min(1).max(365).optional().describe("Only jobs posted in the last N days (rounded up to 1, 7 or 30)."),
         sort: z.enum(["recent", "salary"]).optional().describe("recent (default) or salary, highest first."),
         limit: z.number().int().min(1).max(25).optional().describe("How many jobs to return, 1 to 25. Default 10."),
-        offset: z.number().int().min(0).max(10000).optional().describe("next_offset from the previous search, for the next page."),
+        offset: z.number().int().min(0).max(999).optional().describe("next_offset from the previous search, for the next page."),
       }),
       outputSchema: z.object({
         total: z.number(),
@@ -108,13 +137,14 @@ export function buildServer(api: JobsApi): McpServer {
         city: a.city,
         work_mode: a.work_mode?.join(","),
         salary_min: a.salary_min,
+        visa_sponsorship: a.visa_sponsorship ? "true" : undefined,
         posted_within_days: a.posted_within_days,
         sort: a.sort,
         limit: a.limit ?? 10,
         offset: a.offset,
       });
       if (status !== 200) return failed(String(body.error ?? `The jobs API answered ${status}.`));
-      const jobs = (body.jobs as Job[]) ?? [];
+      const jobs = ((body.jobs as Job[]) ?? []).map(withTaggedUrl);
       const total = Number(body.total ?? 0);
       const offset = Number(body.offset ?? 0);
       const next = (body.next_offset as number | null) ?? null;
@@ -145,7 +175,7 @@ export function buildServer(api: JobsApi): McpServer {
     async ({ id }) => {
       const { status, body } = await api.get(`/api/v1/jobs/${encodeURIComponent(id)}`);
       if (status !== 200) return failed(String(body.error ?? `The jobs API answered ${status}.`));
-      const j = body as unknown as Job;
+      const j = withTaggedUrl(body as unknown as Job);
       const facts = [
         j.open === false ? "This posting has been closed by the employer." : null,
         j.employment_type ? `Employment type: ${j.employment_type}` : null,
@@ -156,7 +186,7 @@ export function buildServer(api: JobsApi): McpServer {
       const description = (j.description ?? "").slice(0, 8000);
       const cut = j.description_truncated || (j.description ?? "").length > description.length;
       const text = [jobLines(j), ...facts, "", description + (cut ? `\n[Description shortened. Full posting: ${j.url}]` : "")].join("\n");
-      return { content: [{ type: "text" as const, text }], structuredContent: body };
+      return { content: [{ type: "text" as const, text }], structuredContent: j as unknown as Record<string, unknown> };
     }
   );
 
