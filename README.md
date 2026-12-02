@@ -71,3 +71,9 @@ npx wrangler deploy   # Cloudflare Workers
 - Questions or problems: <https://www.landthatrole.com/contact>
 
 MIT licensed.
+
+## Glama
+
+[![LANDTHATROLE Jobs MCP server](https://glama.ai/mcp/servers/nonitguydoingai/landthatrole-mcp/badges/score.svg)](https://glama.ai/mcp/servers/nonitguydoingai/landthatrole-mcp)
+
+The server is listed on [Glama](https://glama.ai/mcp/servers/nonitguydoingai/landthatrole-mcp). There you can browse the tools, check the quality score and try the server online with [MCP Inspector](https://glama.ai/mcp/inspector).
